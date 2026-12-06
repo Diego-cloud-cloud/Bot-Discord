@@ -5,10 +5,7 @@ import os
 
 # --- CONFIGURACIÓN ---
 TOKEN = os.environ.get("DISCORD_TOKEN") 
-# IDs de los dueños (siempre tienen permiso)
 OWNER_IDS = [1518777903360507947, 1250995575932063878]
-
-# Nombre exacto del rol que creaste en tu server
 BOT_ROLE_NAME = "Bots"
 
 class MyBot(discord.Client):
@@ -34,7 +31,6 @@ bot = MyBot()
 )
 async def enviar(interaction: discord.Interaction, rol: discord.Role, mensaje: str):
     
-    # 1. Verificamos permisos (que sea owner o tenga el rol "Bots")
     has_bot_role = any(r.name.lower() == BOT_ROLE_NAME.lower() for r in interaction.user.roles)
     
     if interaction.user.id not in OWNER_IDS and not has_bot_role:
@@ -46,7 +42,6 @@ async def enviar(interaction: discord.Interaction, rol: discord.Role, mensaje: s
         await interaction.response.send_message(embed=embed_error, ephemeral=True)
         return
 
-    # 2. Avisamos que arrancó con un Embed lindo
     embed_inicio = discord.Embed(
         title="🚀 Iniciando Envío Masivo",
         description=f"Buscando usuarios con el rol {rol.mention} y enviando los mensajes...",
@@ -60,17 +55,18 @@ async def enviar(interaction: discord.Interaction, rol: discord.Role, mensaje: s
         await interaction.followup.send("Este comando solo se puede usar dentro de un servidor.", ephemeral=True)
         return
 
+    # FORZAMOS A DISCORD A CARGAR TODOS LOS MIEMBROS
+    await guild.chunk()
+
     enviados = 0
     fallidos = 0
 
-    # 3. Mandamos el mensaje a los que tengan el rol
     for member in guild.members:
         if member.bot or member.id == bot.user.id:
             continue
             
         if rol in member.roles:
             try:
-                # Acá podés cambiar el mensaje que reciben. Le agregamos un diseño al MD también.
                 embed_md = discord.Embed(
                     title="📩 Mensaje del Servidor",
                     description=mensaje,
@@ -81,7 +77,7 @@ async def enviar(interaction: discord.Interaction, rol: discord.Role, mensaje: s
                 await member.send(embed=embed_md)
                 enviados += 1
                 print(f"✅ Mensaje enviado a: {member.name}")
-                await asyncio.sleep(1.0) # Pausa para evitar rate limit
+                await asyncio.sleep(1.0) 
             except discord.Forbidden:
                 fallidos += 1
                 print(f"❌ Falló {member.name}: Tiene los MDs cerrados.")
@@ -89,7 +85,16 @@ async def enviar(interaction: discord.Interaction, rol: discord.Role, mensaje: s
                 fallidos += 1
                 print(f"❌ Error con {member.name}: {e}")
 
-    # 4. Reporte final en Discord con Embed
+    # Si el bot no encontró a nadie, te avisamos
+    if enviados == 0 and fallidos == 0:
+        embed_fin = discord.Embed(
+            title="⚠️ Nadie encontrado",
+            description=f"No se encontró a ningún usuario con el rol {rol.mention} (o el bot no tiene permiso para ver los miembros).",
+            color=discord.Color.orange()
+        )
+        await interaction.followup.send(embed=embed_fin, ephemeral=True)
+        return
+
     embed_fin = discord.Embed(
         title="✅ Envío Finalizado",
         description="El bot terminó de mandar todos los mensajes.",
