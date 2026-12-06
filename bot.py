@@ -67,6 +67,7 @@ async def enviar(interaction: discord.Interaction, rol: discord.Role, mensaje: s
         await interaction.response.send_message(embed=embed_error, ephemeral=True)
         return
 
+    # Avisamos que arrancó
     embed_inicio = discord.Embed(
         title="🚀 Iniciando Envío Masivo",
         description=f"Buscando usuarios con el rol {rol.mention} y enviando los mensajes...",
@@ -79,38 +80,38 @@ async def enviar(interaction: discord.Interaction, rol: discord.Role, mensaje: s
         await interaction.followup.send("Este comando solo se puede usar dentro de un servidor.", ephemeral=True)
         return
 
-    await guild.chunk()
     enviados = 0
     fallidos = 0
 
-    for member in guild.members:
+    # ACÁ ESTÁ LA MAGIA: Leemos directamente la lista del rol.
+    # Es instantáneo y no necesita pedirle la lista entera a Discord.
+    for member in rol.members:
         if member.bot or member.id == bot.user.id:
             continue
             
-        if rol in member.roles:
-            try:
-                embed_md = discord.Embed(
-                    title="📩 Mensaje del Servidor",
-                    description=mensaje,
-                    color=discord.Color.green()
-                )
-                embed_md.set_footer(text=f"Enviado por el sistema de {guild.name}")
-                
-                await member.send(embed=embed_md)
-                enviados += 1
-                print(f"✅ Mensaje enviado a: {member.name}")
-                await asyncio.sleep(1.0) 
-            except discord.Forbidden:
-                fallidos += 1
-                print(f"❌ Falló {member.name}: Tiene los MDs cerrados.")
-            except Exception as e:
-                fallidos += 1
-                print(f"❌ Error con {member.name}: {e}")
+        try:
+            embed_md = discord.Embed(
+                title="📩 Mensaje del Servidor",
+                description=mensaje,
+                color=discord.Color.green()
+            )
+            embed_md.set_footer(text=f"Enviado por el sistema de {guild.name}")
+            
+            await member.send(embed=embed_md)
+            enviados += 1
+            print(f"✅ Mensaje enviado a: {member.name}")
+            await asyncio.sleep(1.0) 
+        except discord.Forbidden:
+            fallidos += 1
+            print(f"❌ Falló {member.name}: Tiene los MDs cerrados.")
+        except Exception as e:
+            fallidos += 1
+            print(f"❌ Error con {member.name}: {e}")
 
     if enviados == 0 and fallidos == 0:
         embed_fin = discord.Embed(
             title="⚠️ Nadie encontrado",
-            description=f"El bot no encontró a nadie con el rol {rol.mention} o no tiene permiso para ver la lista de miembros.",
+            description=f"El rol {rol.mention} no tiene a nadie asignado.",
             color=discord.Color.orange()
         )
         await interaction.followup.send(embed=embed_fin, ephemeral=True)
@@ -131,25 +132,12 @@ async def enviar(interaction: discord.Interaction, rol: discord.Role, mensaje: s
 @app_commands.describe(rol="Elegí el rol para depurar")
 async def debug_rol(interaction: discord.Interaction, rol: discord.Role):
     await interaction.response.defer(ephemeral=True)
-    guild = interaction.guild
-    if not guild:
-        await interaction.followup.send("Esto es solo para servidores.", ephemeral=True)
-        return
+    
+    gente_con_rol = [member.name for member in rol.members if not member.bot]
 
-    await guild.chunk()
-    
-    total_miembros = len(guild.members)
-    gente_con_rol = []
-    
-    for member in guild.members:
-        if rol in member.roles and not member.bot:
-            gente_con_rol.append(member.name)
-
-    texto = f"**Total de miembros que ve el bot:** `{total_miembros}`\n\n"
-    texto += f"**Gente con el rol {rol.name}:**\n"
-    
+    texto = f"**Gente con el rol {rol.name}:**\n"
     if len(gente_con_rol) == 0:
-        texto += "❌ Ninguno. El bot no está viendo a nadie con este rol."
+        texto += "❌ Ninguno."
     else:
         texto += "\n".join([f"- {nombre}" for nombre in gente_con_rol])
 
@@ -157,8 +145,5 @@ async def debug_rol(interaction: discord.Interaction, rol: discord.Role):
     await interaction.followup.send(embed=embed, ephemeral=True)
 
 if __name__ == "__main__":
-    # Arrancamos el servidor web para mantener vivo a Render
     threading.Thread(target=run_web_server, daemon=True).start()
-    
-    # Arrancamos el bot
     bot.run(TOKEN)
