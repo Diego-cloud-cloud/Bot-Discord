@@ -55,17 +55,20 @@ async def enviar(interaction: discord.Interaction, rol: discord.Role, mensaje: s
         await interaction.followup.send("Este comando solo se puede usar dentro de un servidor.", ephemeral=True)
         return
 
-    # FORZAMOS A DISCORD A CARGAR TODOS LOS MIEMBROS
+    # Forzamos la carga de miembros y mostramos en consola
     await guild.chunk()
-
+    print(f"DEBUG: Se cargaron {len(guild.members)} miembros en total en el servidor.")
+    
     enviados = 0
     fallidos = 0
+    encontrados_con_rol = 0
 
     for member in guild.members:
         if member.bot or member.id == bot.user.id:
             continue
             
         if rol in member.roles:
+            encontrados_con_rol += 1
             try:
                 embed_md = discord.Embed(
                     title="📩 Mensaje del Servidor",
@@ -85,11 +88,12 @@ async def enviar(interaction: discord.Interaction, rol: discord.Role, mensaje: s
                 fallidos += 1
                 print(f"❌ Error con {member.name}: {e}")
 
-    # Si el bot no encontró a nadie, te avisamos
+    print(f"DEBUG: Se encontraron {encontrados_con_rol} usuarios con el rol {rol.name}.")
+
     if enviados == 0 and fallidos == 0:
         embed_fin = discord.Embed(
             title="⚠️ Nadie encontrado",
-            description=f"No se encontró a ningún usuario con el rol {rol.mention} (o el bot no tiene permiso para ver los miembros).",
+            description=f"El bot no encontró a nadie con el rol {rol.mention} o no tiene permiso para ver la lista de miembros.",
             color=discord.Color.orange()
         )
         await interaction.followup.send(embed=embed_fin, ephemeral=True)
