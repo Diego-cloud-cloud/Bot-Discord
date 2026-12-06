@@ -2,37 +2,12 @@ import discord
 from discord import app_commands
 import asyncio
 import os
-import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
-# --- CONFIGURACIÓN DEL BOT ---
+# --- CONFIGURACIÓN ---
 TOKEN = os.environ.get("DISCORD_TOKEN") 
+# IDs de los dueños por las dudas
 OWNER_IDS = [1518777903360507947, 1250995575932063878]
 
-# --- SERVIDOR WEB FANTASMA (Para que Render no apague el bot) ---
-class WebServer(BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200)
-        self.send_header("Content-type", "text/html")
-        self.end_headers()
-        self.wfile.write(b"Bot is alive")
-
-    # Render a veces hace peticiones HEAD para chequear el puerto
-    def do_HEAD(self):
-        self.send_response(200)
-        self.send_header("Content-type", "text/html")
-        self.end_headers()
-
-    def log_message(self, format, *args):
-        pass # Silenciar los logs para no llenar la consola
-
-def run_web_server():
-    port = int(os.environ.get("PORT", 8080))
-    server = HTTPServer(("0.0.0.0", port), WebServer)
-    print(f"✅ Servidor web escuchando en el puerto {port}")
-    server.serve_forever()
-
-# --- LÓGICA DEL BOT DE DISCORD ---
 class MyBot(discord.Client):
     def __init__(self):
         intents = discord.Intents.default()
@@ -49,14 +24,20 @@ class MyBot(discord.Client):
 
 bot = MyBot()
 
-@bot.tree.command(name="enviar", description="Envía un DM solo a los que tienen el rol 'Friends'.")
-@app_commands.describe(mensaje="El mensaje que quieres enviar.")
-async def enviar(interaction: discord.Interaction, mensaje: str):
-    if interaction.user.id not in OWNER_IDS:
+@bot.tree.command(name="enviar", description="Envía un DM a todos los usuarios con un rol específico.")
+@app_commands.describe(
+    rol="Seleccioná el rol al que querés enviarle el mensaje", 
+    mensaje="El mensaje que vas a enviar"
+)
+async def enviar(interaction: discord.Interaction, rol: discord.Role, mensaje: str):
+    # 1. Control de permisos: Si no es owner y tampoco tiene el rol del bot, lo echamos.
+    has_bot_role = any(r.name.lower() == bot.user.name.lower() for r in interaction.user.roles)
+    
+    if interaction.user.id not in OWNER_IDS and not has_bot_role:
         await interaction.response.send_message("❌ No tienes permiso para usar este comando.", ephemeral=True)
         return
 
-    # El defer le dice a Discord que espere a que termine de mandar los MDs
+    # 2. Avisamos que arrancó
     await interaction.response.defer(ephemeral=True)
     
     guild = interaction.guild
@@ -67,22 +48,18 @@ async def enviar(interaction: discord.Interaction, mensaje: str):
     enviados = 0
     fallidos = 0
 
+    # 3. Recorremos los miembros y chequeamos si tienen el rol elegido
     for member in guild.members:
         if member.bot or member.id == bot.user.id:
             continue
             
-        has_friend_role = False
-        for role in member.roles:
-            if "friend" in role.name.lower():
-                has_friend_role = True
-                break
-                
-        if has_friend_role:
+        # Si el miembro tiene el rol seleccionado
+        if rol in member.roles:
             try:
                 await member.send(mensaje)
                 enviados += 1
-                print(f"✅ Mensaje enviado a: {member.name}")
-                await asyncio.sleep(1.0)
+                print(f"✅ Mensaje enviado a: {member.name} (Rol: {rol.name})")
+                await asyncio.sleep(1.0) # Pausa de 1 seg para evitar spam
             except discord.Forbidden:
                 fallidos += 1
                 print(f"❌ Falló {member.name}: Tiene los MDs cerrados.")
@@ -90,14 +67,11 @@ async def enviar(interaction: discord.Interaction, mensaje: str):
                 fallidos += 1
                 print(f"❌ Error con {member.name}: {e}")
 
+    # 4. Reporte final
     await interaction.followup.send(
-        f"✅ **Envío terminado.**\n> Enviados: `{enviados}`\n> Fallidos: `{fallidos}`", 
+        f"✅ **Envío terminado.**\n> **Rol:** `{rol.name}`\n> Enviados: `{enviados}`\n> Fallidos: `{fallidos}`", 
         ephemeral=True
     )
 
 if __name__ == "__main__":
-    # Arrancamos el servidor web primero para que Render detecte el puerto rápido
-    threading.Thread(target=run_web_server, daemon=True).start()
-    
-    # Arrancamos el bot
     bot.run(TOKEN)
