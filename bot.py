@@ -1,13 +1,38 @@
 import discord
 from discord import app_commands
 import asyncio
-import os # <-- Importante
+import os
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
-# --- CONFIGURACIÓN ---
-# Ahora el token se lee desde el sistema, no del código
+# --- CONFIGURACIÓN DEL BOT ---
 TOKEN = os.environ.get("DISCORD_TOKEN") 
 OWNER_IDS = [1518777903360507947, 1250995575932063878]
 
+# --- SERVIDOR WEB FANTASMA (Para que Render no apague el bot) ---
+class WebServer(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-type", "text/html")
+        self.end_headers()
+        self.wfile.write(b"Bot is alive")
+
+    # Render a veces hace peticiones HEAD para chequear el puerto
+    def do_HEAD(self):
+        self.send_response(200)
+        self.send_header("Content-type", "text/html")
+        self.end_headers()
+
+    def log_message(self, format, *args):
+        pass # Silenciar los logs para no llenar la consola
+
+def run_web_server():
+    port = int(os.environ.get("PORT", 8080))
+    server = HTTPServer(("0.0.0.0", port), WebServer)
+    print(f"✅ Servidor web escuchando en el puerto {port}")
+    server.serve_forever()
+
+# --- LÓGICA DEL BOT DE DISCORD ---
 class MyBot(discord.Client):
     def __init__(self):
         intents = discord.Intents.default()
@@ -31,7 +56,8 @@ async def enviar(interaction: discord.Interaction, mensaje: str):
         await interaction.response.send_message("❌ No tienes permiso para usar este comando.", ephemeral=True)
         return
 
-    await interaction.response.send_message("⏳ Buscando a los 'Friends' y enviando DMs...", ephemeral=True)
+    # El defer le dice a Discord que espere a que termine de mandar los MDs
+    await interaction.response.defer(ephemeral=True)
     
     guild = interaction.guild
     if not guild:
@@ -70,4 +96,8 @@ async def enviar(interaction: discord.Interaction, mensaje: str):
     )
 
 if __name__ == "__main__":
+    # Arrancamos el servidor web primero para que Render detecte el puerto rápido
+    threading.Thread(target=run_web_server, daemon=True).start()
+    
+    # Arrancamos el bot
     bot.run(TOKEN)
